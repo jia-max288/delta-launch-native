@@ -37,6 +37,16 @@ public class GlassSliderView extends View {
         void onConfirmed();
     }
 
+    public interface OnServerChoiceListener {
+        void onServerChosen(int index);
+
+        void onServerChoiceCancelled();
+    }
+
+    private static final int SERVER_TARGET_NONE = -2;
+    private static final int SERVER_TARGET_CANCEL = -1;
+    private static final int SERVER_TARGET_INSIDE = -3;
+
     private static final int COLOR_INK = 0xFF1B1814;
     private static final int COLOR_LABEL = 0xFFF2EBDD;
     private static final int COLOR_LABEL_CONFIRMED = 0xFFFFFFFF;
@@ -59,6 +69,15 @@ public class GlassSliderView extends View {
     private static final float LANG_BUTTON_H_DP = 44f;
     private static final float LANG_BUTTON_MARGIN_DP = 20f;
     private static final float LANG_BUTTON_STRENGTH = 0.35f;
+    private static final float SERVER_PANEL_MAX_WIDTH_DP = 400f;
+    private static final float SERVER_PANEL_RADIUS_DP = 24f;
+    private static final float SERVER_ROW_HEIGHT_DP = 54f;
+    private static final float SERVER_PADDING_TOP_DP = 24f;
+    private static final float SERVER_TITLE_HEIGHT_DP = 28f;
+    private static final float SERVER_TITLE_GAP_DP = 10f;
+    private static final float SERVER_PADDING_BOTTOM_DP = 16f;
+    private static final float SERVER_SIDE_INSET_DP = 16f;
+    private static final float SERVER_CLOSE_SIZE_DP = 44f;
     private static final String LANGUAGE_PREFS = "deltalaunch";
     private static final String PREF_ENGLISH = "english";
     // Centre of the HAAVK symbol + wordmark in the supplied Earth image
@@ -116,6 +135,13 @@ public class GlassSliderView extends View {
     private RectF languageButtonRect;
     private Path languageButtonPath;
     private Bitmap languageButtonBitmap;
+    private RectF serverPanelRect;
+    private Path serverPanelPath;
+    private Bitmap serverPanelBitmap;
+    private RectF[] serverRowRects;
+    private RectF serverCloseRect;
+    private String serverChooserTitle;
+    private String[] serverChooserLabels;
     private RectF knobDstRect;
     private Rect knobSrcRect;
 
@@ -129,6 +155,11 @@ public class GlassSliderView extends View {
     private final Paint languageTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint languageTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint languageBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint serverTitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint serverRowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint serverTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint serverBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint serverDividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final Path arrowPath = new Path();
     private final Path checkPath = new Path();
@@ -148,6 +179,11 @@ public class GlassSliderView extends View {
     private boolean english;
     private boolean languagePressed;
     private int languagePointerId = -1;
+    private boolean serverChooserVisible;
+    private boolean serverTouchActive;
+    private int serverDownTarget = SERVER_TARGET_NONE;
+    private int serverPressedRow = -1;
+    private OnServerChoiceListener serverChoiceListener;
 
     private ValueAnimator snapAnimator;
     private ValueAnimator pressAnimator;
@@ -184,6 +220,48 @@ public class GlassSliderView extends View {
 
     public boolean isEnglish() {
         return english;
+    }
+
+    public boolean isServerChooserVisible() {
+        return serverChooserVisible;
+    }
+
+    public void showServerChooser(String title, String[] labels, OnServerChoiceListener listener) {
+        if (labels == null || labels.length == 0) {
+            if (listener != null) listener.onServerChoiceCancelled();
+            return;
+        }
+        serverChooserTitle = title;
+        serverChooserLabels = labels.clone();
+        serverChoiceListener = listener;
+        serverChooserVisible = true;
+        serverTouchActive = false;
+        serverDownTarget = SERVER_TARGET_NONE;
+        serverPressedRow = -1;
+        languagePressed = false;
+        layoutServerChooser();
+        buildServerPanel();
+        invalidate();
+    }
+
+    public void cancelServerChooser() {
+        if (!serverChooserVisible) return;
+        OnServerChoiceListener listener = serverChoiceListener;
+        hideServerChooser();
+        if (listener != null) listener.onServerChoiceCancelled();
+    }
+
+    private void hideServerChooser() {
+        serverChooserVisible = false;
+        serverTouchActive = false;
+        serverDownTarget = SERVER_TARGET_NONE;
+        serverPressedRow = -1;
+        serverChoiceListener = null;
+        if (serverPanelBitmap != null) {
+            serverPanelBitmap.recycle();
+            serverPanelBitmap = null;
+        }
+        invalidate();
     }
 
     public void setSafeInsets(int left, int top, int right, int bottom) {
@@ -307,6 +385,23 @@ public class GlassSliderView extends View {
         languageBorderPaint.setStyle(Paint.Style.STROKE);
         languageBorderPaint.setStrokeWidth(Math.max(1f, dp(1f)));
         languageBorderPaint.setColor(0x4DFFFFFF);
+
+        serverTitlePaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        serverTitlePaint.setTextSize(dp(18f));
+        serverTitlePaint.setTextAlign(Paint.Align.CENTER);
+        serverTitlePaint.setColor(COLOR_LABEL);
+
+        serverRowPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        serverRowPaint.setTextSize(dp(16f));
+        serverRowPaint.setTextAlign(Paint.Align.LEFT);
+        serverRowPaint.setColor(COLOR_LABEL);
+
+        serverTintPaint.setColor(0x4D000000);
+        serverBorderPaint.setStyle(Paint.Style.STROKE);
+        serverBorderPaint.setStrokeWidth(Math.max(1f, dp(1f)));
+        serverBorderPaint.setColor(0x4DFFFFFF);
+        serverDividerPaint.setColor(0x2EFFFFFF);
+        serverDividerPaint.setStrokeWidth(Math.max(1f, dp(1f)));
     }
 
     @Override
@@ -334,6 +429,10 @@ public class GlassSliderView extends View {
         buildScene();
         buildBackdrop();
         buildKnobMap();
+        if (serverChooserVisible) {
+            layoutServerChooser();
+            buildServerPanel();
+        }
     }
 
     private void updateGeometry() {
@@ -478,6 +577,104 @@ public class GlassSliderView extends View {
             }
         }
         languageButtonBitmap = Bitmap.createBitmap(pixels, bw, bh, Bitmap.Config.ARGB_8888);
+    }
+
+    private void layoutServerChooser() {
+        if (serverChooserLabels == null || viewW <= 0 || viewH <= 0) return;
+        int n = serverChooserLabels.length;
+        float panelW = Math.min(dp(SERVER_PANEL_MAX_WIDTH_DP),
+                Math.max(dp(240f), viewW - dp(64f)));
+        float rowH = dp(SERVER_ROW_HEIGHT_DP);
+        float panelH = dp(SERVER_PADDING_TOP_DP) + dp(SERVER_TITLE_HEIGHT_DP)
+                + dp(SERVER_TITLE_GAP_DP) + n * rowH + dp(SERVER_PADDING_BOTTOM_DP);
+        float left = (viewW - panelW) / 2f;
+        float top = (viewH - panelH) / 2f;
+        serverPanelRect = new RectF(left, top, left + panelW, top + panelH);
+        float radius = dp(SERVER_PANEL_RADIUS_DP);
+        serverPanelPath = new Path();
+        serverPanelPath.addRoundRect(serverPanelRect, radius, radius, Path.Direction.CW);
+
+        float rowLeft = left + dp(SERVER_SIDE_INSET_DP);
+        float rowRight = left + panelW - dp(SERVER_SIDE_INSET_DP);
+        float y = top + dp(SERVER_PADDING_TOP_DP) + dp(SERVER_TITLE_HEIGHT_DP)
+                + dp(SERVER_TITLE_GAP_DP);
+        serverRowRects = new RectF[n];
+        for (int i = 0; i < n; i++) {
+            serverRowRects[i] = new RectF(rowLeft, y, rowRight, y + rowH);
+            y += rowH;
+        }
+
+        float close = dp(SERVER_CLOSE_SIZE_DP);
+        serverCloseRect = new RectF(left + panelW - dp(8f) - close, top + dp(4f),
+                left + panelW - dp(8f), top + dp(4f) + close);
+    }
+
+    private void buildServerPanel() {
+        if (serverPanelRect == null) return;
+        if (serverPanelBitmap != null) {
+            serverPanelBitmap.recycle();
+            serverPanelBitmap = null;
+        }
+        int pw = Math.max(1, Math.round(serverPanelRect.width()));
+        int ph = Math.max(1, Math.round(serverPanelRect.height()));
+        int left = Math.round(serverPanelRect.left);
+        int top = Math.round(serverPanelRect.top);
+        int[] pixels = new int[pw * ph];
+        float hw = pw / 2f;
+        float hh = ph / 2f;
+        float radius = Math.min(dp(SERVER_PANEL_RADIUS_DP), Math.min(hw, hh));
+        float ix = hw - radius;
+        float iy = hh - radius;
+
+        for (int y = 0; y < ph; y++) {
+            float py = (y + 0.5f) - hh;
+            float ay = Math.abs(py);
+            for (int x = 0; x < pw; x++) {
+                float px = (x + 0.5f) - hw;
+                float ax = Math.abs(px);
+                float qx = ax - ix;
+                float qy = ay - iy;
+                float outside = (float) Math.sqrt(
+                        Math.max(qx, 0f) * Math.max(qx, 0f)
+                                + Math.max(qy, 0f) * Math.max(qy, 0f))
+                        + Math.min(Math.max(qx, qy), 0f) - radius;
+                float coverage = clamp(0.5f - outside, 0f, 1f);
+                if (coverage <= 0f) {
+                    pixels[y * pw + x] = 0;
+                    continue;
+                }
+                float nx = 0f;
+                float ny = 0f;
+                if (ax > ix && ay > iy) {
+                    float dx = Math.signum(px) * ix - px;
+                    float dy = Math.signum(py) * iy - py;
+                    float len = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (len > 0.0001f) {
+                        nx = dx / len;
+                        ny = dy / len;
+                    }
+                } else if (ay > iy) {
+                    ny = -Math.signum(py);
+                } else if (ax > ix) {
+                    nx = -Math.signum(px);
+                }
+                float q = clamp(1f + outside / radius, 0f, 1f);
+                float disp = 0.45f * radius * (lensProfile(q) / LENS_PEAK);
+                int sx = left + (int) Math.floor(x + 0.5f + nx * disp);
+                int sy = top + (int) Math.floor(y + 0.5f + ny * disp);
+                if (sx < 0) sx = 0;
+                else if (sx >= viewW) sx = viewW - 1;
+                if (sy < 0) sy = 0;
+                else if (sy >= viewH) sy = viewH - 1;
+                int color = backgroundPixels[sy * viewW + sx];
+                int red = (int) (((color >> 16) & 0xFF) * 0.65f);
+                int green = (int) (((color >> 8) & 0xFF) * 0.65f);
+                int blue = (int) ((color & 0xFF) * 0.65f);
+                int alpha = Math.round(coverage * 255f);
+                pixels[y * pw + x] = (alpha << 24) | (red << 16) | (green << 8) | blue;
+            }
+        }
+        serverPanelBitmap = Bitmap.createBitmap(pixels, pw, ph, Bitmap.Config.ARGB_8888);
     }
 
     private void buildScene() {
@@ -882,6 +1079,9 @@ public class GlassSliderView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (serverChooserVisible) {
+            return handleServerTouch(event);
+        }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 float x = event.getX();
@@ -1046,6 +1246,125 @@ public class GlassSliderView extends View {
             RectF r = new RectF(trackRect.left + i, trackRect.top + i,
                     trackRect.right - i, trackRect.bottom - i);
             canvas.drawRoundRect(r, trackRadius - i, trackRadius - i, focusPaint);
+        }
+        if (serverChooserVisible) {
+            drawServerChooser(canvas);
+        }
+    }
+
+    private int serverHitTarget(float x, float y) {
+        if (serverCloseRect != null && serverCloseRect.contains(x, y)) {
+            return SERVER_TARGET_CANCEL;
+        }
+        if (serverRowRects != null) {
+            for (int i = 0; i < serverRowRects.length; i++) {
+                if (serverRowRects[i].contains(x, y)) return i;
+            }
+        }
+        if (serverPanelRect != null && serverPanelRect.contains(x, y)) {
+            return SERVER_TARGET_INSIDE;
+        }
+        return SERVER_TARGET_CANCEL;
+    }
+
+    private boolean handleServerTouch(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                serverTouchActive = true;
+                serverDownTarget = serverHitTarget(event.getX(), event.getY());
+                serverPressedRow = serverDownTarget >= 0 ? serverDownTarget : -1;
+                invalidate();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                return true;
+            case MotionEvent.ACTION_UP: {
+                if (!serverTouchActive) return true;
+                int upTarget = serverHitTarget(event.getX(), event.getY());
+                int downTarget = serverDownTarget;
+                serverTouchActive = false;
+                serverDownTarget = SERVER_TARGET_NONE;
+                serverPressedRow = -1;
+                invalidate();
+                if (downTarget >= 0 && upTarget == downTarget) {
+                    haptic(HapticFeedbackConstants.KEYBOARD_TAP);
+                    chooseServer(downTarget);
+                } else if (downTarget == SERVER_TARGET_CANCEL
+                        && upTarget == SERVER_TARGET_CANCEL) {
+                    haptic(HapticFeedbackConstants.KEYBOARD_TAP);
+                    cancelServerChooser();
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                serverTouchActive = false;
+                serverDownTarget = SERVER_TARGET_NONE;
+                serverPressedRow = -1;
+                invalidate();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void chooseServer(int index) {
+        OnServerChoiceListener listener = serverChoiceListener;
+        hideServerChooser();
+        if (listener != null) listener.onServerChosen(index);
+    }
+
+    private void drawServerChooser(Canvas canvas) {
+        if (serverPanelRect == null || serverChooserLabels == null) return;
+        Paint dim = new Paint();
+        dim.setColor(0xA0000000);
+        canvas.drawRect(0f, 0f, viewW, viewH, dim);
+
+        if (serverPanelBitmap != null) {
+            canvas.drawBitmap(serverPanelBitmap, serverPanelRect.left,
+                    serverPanelRect.top, null);
+        }
+        canvas.save();
+        canvas.clipPath(serverPanelPath);
+        canvas.drawRect(serverPanelRect, serverTintPaint);
+        canvas.restore();
+
+        if (serverPressedRow >= 0 && serverPressedRow < serverRowRects.length) {
+            Paint pressed = new Paint(Paint.ANTI_ALIAS_FLAG);
+            pressed.setColor(0x24FFFFFF);
+            RectF row = serverRowRects[serverPressedRow];
+            float rowRadius = dp(14f);
+            canvas.drawRoundRect(row, rowRadius, rowRadius, pressed);
+        }
+
+        float radius = dp(SERVER_PANEL_RADIUS_DP);
+        canvas.drawRoundRect(serverPanelRect, radius, radius, serverBorderPaint);
+
+        float titleCenterY = serverPanelRect.top + dp(SERVER_PADDING_TOP_DP)
+                + dp(SERVER_TITLE_HEIGHT_DP) / 2f;
+        Paint.FontMetrics titleFm = serverTitlePaint.getFontMetrics();
+        float titleBaseline = titleCenterY - (titleFm.ascent + titleFm.descent) / 2f;
+        if (serverChooserTitle != null) {
+            canvas.drawText(serverChooserTitle, serverPanelRect.centerX(),
+                    titleBaseline, serverTitlePaint);
+        }
+
+        if (serverCloseRect != null) {
+            float cx = serverCloseRect.centerX();
+            float cy = serverCloseRect.centerY();
+            float s = dp(7f);
+            canvas.drawLine(cx - s, cy - s, cx + s, cy + s, iconPaint);
+            canvas.drawLine(cx - s, cy + s, cx + s, cy - s, iconPaint);
+        }
+
+        Paint.FontMetrics rowFm = serverRowPaint.getFontMetrics();
+        for (int i = 0; i < serverChooserLabels.length; i++) {
+            RectF row = serverRowRects[i];
+            if (i > 0) {
+                canvas.drawLine(row.left + dp(8f), row.top,
+                        row.right - dp(8f), row.top, serverDividerPaint);
+            }
+            float rowBaseline = row.centerY() - (rowFm.ascent + rowFm.descent) / 2f;
+            canvas.drawText(serverChooserLabels[i], row.left + dp(12f),
+                    rowBaseline, serverRowPaint);
         }
     }
 

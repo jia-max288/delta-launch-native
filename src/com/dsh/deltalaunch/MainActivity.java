@@ -1,8 +1,6 @@
 package com.dsh.deltalaunch;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -153,22 +151,30 @@ public class MainActivity extends Activity implements GlassSliderView.OnConfirmL
             return;
         }
 
-        final boolean dialogEnglish = english;
-        new AlertDialog.Builder(this)
-                .setTitle(english ? "Choose a server" : "选择服务器")
-                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+        if (slider == null) return;
+        slider.showServerChooser(
+                english ? "Choose a server" : "选择服务器",
+                labels.toArray(new String[0]),
+                new GlassSliderView.OnServerChoiceListener() {
                     @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        startGame(intents.get(which), dialogEnglish);
+                    public void onServerChosen(int index) {
+                        startGame(intents.get(index), english);
                     }
-                })
-                .setOnCancelListener(new DialogInterface.OnCancelListener() {
+
                     @Override
-                    public void onCancel(DialogInterface dialog) {
+                    public void onServerChoiceCancelled() {
                         if (slider != null) slider.resetForReturn();
                     }
-                })
-                .show();
+                });
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (slider != null && slider.isServerChooserVisible()) {
+            slider.cancelServerChooser();
+            return;
+        }
+        super.onBackPressed();
     }
 
     private void startGame(Intent intent, boolean english) {

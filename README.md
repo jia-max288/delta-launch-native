@@ -6,7 +6,7 @@ It is pure Java + a custom View — no WebView, no AndroidX.
 
 - Package: `com.dsh.deltalaunch`
 - Label: 三角洲启动
-- Version: 1.9 (versionCode 10)
+- Version: 2.0 (versionCode 11)
 - minSdk 26, targetSdk 34, sensorLandscape
 - Background: the supplied HAAVK Earth image, cover-cropped around the centre
   of the HAAVK symbol + wordmark so the branding sits at the centre of the
@@ -23,8 +23,9 @@ It is pure Java + a custom View — no WebView, no AndroidX.
   specular highlights, only a light flat tint and thin flat rim.
 - Launch: confirming supports Delta Force China (`com.tencent.tmgp.dfm`),
   Global / Level Infinite (`com.proxima.dfm`) and Taiwan / Garena
-  (`com.garena.game.df`). If more than one is installed, a server chooser
-  appears. If none is installed, it opens the download page
+  (`com.garena.game.df`). If more than one is installed, a native
+  liquid-glass server chooser overlays the Earth background. If none is
+  installed, it opens the download page
   `https://df.qq.com/cp/a20261030ma5/m.html` in the browser.
 - Accessibility: SeekBar semantics, range/CLICK/SCROLL actions; Enter/Space,
   Home/End and arrow-key control.
