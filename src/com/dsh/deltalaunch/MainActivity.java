@@ -1,6 +1,8 @@
 package com.dsh.deltalaunch;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -14,6 +16,9 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Landscape Delta Force backdrop with the glass slider floating over it.
  * The slider's printed swatch panel is gone; its glass lens now samples the
@@ -23,7 +28,18 @@ public class MainActivity extends Activity implements GlassSliderView.OnConfirmL
 
     private static final String[] GAME_PACKAGES = {
             "com.tencent.tmgp.dfm",
+            "com.proxima.dfm",
             "com.garena.game.df"
+    };
+    private static final String[] GAME_NAMES_ZH = {
+            "三角洲行动（国服）",
+            "Delta Force（国际服）",
+            "三角洲行动（台服）"
+    };
+    private static final String[] GAME_NAMES_EN = {
+            "Delta Force (China)",
+            "Delta Force (Global)",
+            "Delta Force (Taiwan / Garena)"
     };
     private static final String DOWNLOAD_URL =
             "https://df.qq.com/cp/a20261030ma5/m.html";
@@ -116,30 +132,67 @@ public class MainActivity extends Activity implements GlassSliderView.OnConfirmL
     public void onConfirmed() {
         if (launchedGame) return;
 
-        Intent gameIntent = null;
-        for (String pkg : GAME_PACKAGES) {
-            gameIntent = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (gameIntent != null) break;
+        boolean english = slider != null && slider.isEnglish();
+        String[] names = english ? GAME_NAMES_EN : GAME_NAMES_ZH;
+        List<Intent> intents = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        for (int i = 0; i < GAME_PACKAGES.length; i++) {
+            Intent intent = getPackageManager().getLaunchIntentForPackage(GAME_PACKAGES[i]);
+            if (intent != null) {
+                intents.add(intent);
+                labels.add(names[i]);
+            }
         }
 
-        if (gameIntent == null) {
-            launchedGame = true;
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD_URL)));
-            } catch (Exception e) {
-                launchedGame = false;
-                Toast.makeText(this, "无法打开下载页面", Toast.LENGTH_SHORT).show();
-                if (slider != null) slider.resetForReturn();
-            }
+        if (intents.isEmpty()) {
+            openDownload(english);
+            return;
+        }
+        if (intents.size() == 1) {
+            startGame(intents.get(0), english);
             return;
         }
 
+        final boolean dialogEnglish = english;
+        new AlertDialog.Builder(this)
+                .setTitle(english ? "Choose a server" : "选择服务器")
+                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        startGame(intents.get(which), dialogEnglish);
+                    }
+                })
+                .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                    @Override
+                    public void onCancel(DialogInterface dialog) {
+                        if (slider != null) slider.resetForReturn();
+                    }
+                })
+                .show();
+    }
+
+    private void startGame(Intent intent, boolean english) {
         launchedGame = true;
         try {
-            startActivity(gameIntent);
+            startActivity(intent);
         } catch (Exception e) {
             launchedGame = false;
-            Toast.makeText(this, "无法打开《三角洲行动》", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,
+                    english ? "Could not open Delta Force" : "无法打开《三角洲行动》",
+                    Toast.LENGTH_SHORT).show();
+            if (slider != null) slider.resetForReturn();
+        }
+    }
+
+    private void openDownload(boolean english) {
+        launchedGame = true;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD_URL)));
+        } catch (Exception e) {
+            launchedGame = false;
+            Toast.makeText(this,
+                    english ? "Could not open the download page" : "无法打开下载页面",
+                    Toast.LENGTH_SHORT).show();
             if (slider != null) slider.resetForReturn();
         }
     }

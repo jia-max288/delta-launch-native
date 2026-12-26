@@ -3,6 +3,7 @@ package com.dsh.deltalaunch;
 import android.view.animation.PathInterpolator;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -39,6 +40,8 @@ public class GlassSliderView extends View {
     private static final int COLOR_INK = 0xFF1B1814;
     private static final int COLOR_LABEL = 0xFFF2EBDD;
     private static final int COLOR_LABEL_CONFIRMED = 0xFFFFFFFF;
+    private static final int COLOR_LABEL_INACTIVE = 0x80F2EBDD;
+    private static final int COLOR_LANG_SEPARATOR = 0x66F2EBDD;
 
     private static final int STATE_IDLE = 0;
     private static final int STATE_RELEASE = 1;
@@ -52,6 +55,12 @@ public class GlassSliderView extends View {
     private static final float TRACK_MAX_WIDTH_DP = 480f;
     private static final float TRACK_SIDE_MARGIN_DP = 20f;
     private static final float TRACK_CENTER_FROM_BOTTOM_DP = 80f;
+    private static final float LANG_BUTTON_W_DP = 128f;
+    private static final float LANG_BUTTON_H_DP = 44f;
+    private static final float LANG_BUTTON_MARGIN_DP = 20f;
+    private static final float LANG_BUTTON_STRENGTH = 0.35f;
+    private static final String LANGUAGE_PREFS = "deltalaunch";
+    private static final String PREF_ENGLISH = "english";
     // Centre of the HAAVK symbol + wordmark in the supplied Earth image
     // (measured from the source: bbox x 382..1257, y 300..630 of 1502x928).
     private static final float LOGO_CENTER_X_FRAC = 0.5456f;
@@ -80,6 +89,8 @@ public class GlassSliderView extends View {
 
     private int viewW;
     private int viewH;
+    private int safeLeft;
+    private int safeTop;
     private int safeBottom;
     private float travel;
 
@@ -102,6 +113,9 @@ public class GlassSliderView extends View {
 
     private RectF trackRect;
     private Path trackPath;
+    private RectF languageButtonRect;
+    private Path languageButtonPath;
+    private Bitmap languageButtonBitmap;
     private RectF knobDstRect;
     private Rect knobSrcRect;
 
@@ -112,6 +126,9 @@ public class GlassSliderView extends View {
     private Paint shadowPaint;
     private Paint veilPaint;
     private Paint borderPaint;
+    private final Paint languageTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint languageTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint languageBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final Path arrowPath = new Path();
     private final Path checkPath = new Path();
@@ -128,6 +145,9 @@ public class GlassSliderView extends View {
     private float iconCheck = 0f;
     private float pressAmount = 0f;
     private boolean lensDirty = true;
+    private boolean english;
+    private boolean languagePressed;
+    private int languagePointerId = -1;
 
     private ValueAnimator snapAnimator;
     private ValueAnimator pressAnimator;
@@ -146,6 +166,8 @@ public class GlassSliderView extends View {
         knobSize = dp(KNOB_DP);
         inset = dp(INSET_DP);
         trackRadius = trackH / 2f;
+        SharedPreferences prefs = context.getSharedPreferences(LANGUAGE_PREFS, Context.MODE_PRIVATE);
+        english = prefs.getBoolean(PREF_ENGLISH, false);
 
         initPaths();
         initPaints();
@@ -153,15 +175,21 @@ public class GlassSliderView extends View {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             setDefaultFocusHighlightEnabled(false);
         }
-        setContentDescription("启动三角洲");
+        setContentDescription(labelForState(STATE_IDLE));
     }
 
     public void setOnConfirmListener(OnConfirmListener listener) {
         confirmListener = listener;
     }
 
+    public boolean isEnglish() {
+        return english;
+    }
+
     public void setSafeInsets(int left, int top, int right, int bottom) {
-        if (bottom == safeBottom) return;
+        if (left == safeLeft && top == safeTop && bottom == safeBottom) return;
+        safeLeft = left;
+        safeTop = top;
         safeBottom = bottom;
         if (viewW > 0 && viewH > 0) {
             buildBitmaps();
@@ -269,6 +297,16 @@ public class GlassSliderView extends View {
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(Math.max(1f, dp(1f)));
         borderPaint.setColor(0x3BFFFFFF);
+
+        languageTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        languageTextPaint.setTextSize(dp(14f));
+        languageTextPaint.setTextAlign(Paint.Align.LEFT);
+        languageTextPaint.setColor(COLOR_LABEL);
+
+        languageTintPaint.setColor(0x1FFFFFFF);
+        languageBorderPaint.setStyle(Paint.Style.STROKE);
+        languageBorderPaint.setStrokeWidth(Math.max(1f, dp(1f)));
+        languageBorderPaint.setColor(0x4DFFFFFF);
     }
 
     @Override
@@ -292,6 +330,7 @@ public class GlassSliderView extends View {
         releaseBitmaps();
         updateGeometry();
         buildBackground();
+        buildLanguageButton();
         buildScene();
         buildBackdrop();
         buildKnobMap();
@@ -309,6 +348,16 @@ public class GlassSliderView extends View {
         travel = Math.max(0f, tw - 2f * inset - knobSize);
         trackPath = new Path();
         trackPath.addRoundRect(trackRect, trackRadius, trackRadius, Path.Direction.CW);
+
+        float buttonLeft = safeLeft + dp(LANG_BUTTON_MARGIN_DP);
+        float buttonTop = safeTop + dp(LANG_BUTTON_MARGIN_DP);
+        float buttonW = dp(LANG_BUTTON_W_DP);
+        float buttonH = dp(LANG_BUTTON_H_DP);
+        languageButtonRect = new RectF(buttonLeft, buttonTop,
+                buttonLeft + buttonW, buttonTop + buttonH);
+        languageButtonPath = new Path();
+        languageButtonPath.addRoundRect(languageButtonRect, buttonH / 2f, buttonH / 2f,
+                Path.Direction.CW);
     }
 
     private void buildBackground() {
@@ -364,6 +413,71 @@ public class GlassSliderView extends View {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private void buildLanguageButton() {
+        if (languageButtonRect == null || backgroundPixels == null) return;
+        if (languageButtonBitmap != null) {
+            languageButtonBitmap.recycle();
+            languageButtonBitmap = null;
+        }
+        int bw = Math.max(1, Math.round(languageButtonRect.width()));
+        int bh = Math.max(1, Math.round(languageButtonRect.height()));
+        int left = Math.round(languageButtonRect.left);
+        int top = Math.round(languageButtonRect.top);
+        int[] pixels = new int[bw * bh];
+        float hw = bw / 2f;
+        float hh = bh / 2f;
+        float radius = hh;
+        float ix = hw - radius;
+
+        for (int y = 0; y < bh; y++) {
+            float py = (y + 0.5f) - hh;
+            float ay = Math.abs(py);
+            for (int x = 0; x < bw; x++) {
+                float px = (x + 0.5f) - hw;
+                float ax = Math.abs(px);
+                float qx = ax - ix;
+                float qy = ay;
+                float outside = (float) Math.sqrt(
+                        Math.max(qx, 0f) * Math.max(qx, 0f)
+                                + Math.max(qy, 0f) * Math.max(qy, 0f))
+                        + Math.min(Math.max(qx, qy), 0f) - radius;
+                float coverage = clamp(0.5f - outside, 0f, 1f);
+                if (coverage <= 0f) {
+                    pixels[y * bw + x] = 0;
+                    continue;
+                }
+                float nx = 0f;
+                float ny = 0f;
+                if (ax > ix && ay > 0f) {
+                    float dx = Math.signum(px) * ix - px;
+                    float dy = -py;
+                    float len = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (len > 0.0001f) {
+                        nx = dx / len;
+                        ny = dy / len;
+                    }
+                } else if (ay > 0f) {
+                    ny = -Math.signum(py);
+                } else if (ax > ix) {
+                    nx = -Math.signum(px);
+                }
+                float q = clamp(1f + outside / radius, 0f, 1f);
+                float disp = LANG_BUTTON_STRENGTH * radius
+                        * (lensProfile(q) / LENS_PEAK);
+                int sx = left + (int) Math.floor(x + 0.5f + nx * disp);
+                int sy = top + (int) Math.floor(y + 0.5f + ny * disp);
+                if (sx < 0) sx = 0;
+                else if (sx >= viewW) sx = viewW - 1;
+                if (sy < 0) sy = 0;
+                else if (sy >= viewH) sy = viewH - 1;
+                int color = backgroundPixels[sy * viewW + sx];
+                int alpha = Math.round(coverage * 255f);
+                pixels[y * bw + x] = (alpha << 24) | (color & 0x00FFFFFF);
+            }
+        }
+        languageButtonBitmap = Bitmap.createBitmap(pixels, bw, bh, Bitmap.Config.ARGB_8888);
     }
 
     private void buildScene() {
@@ -469,8 +583,11 @@ public class GlassSliderView extends View {
     }
 
     private String labelForState(int s) {
-        if (s == STATE_RELEASE) return "准备启动…";
-        if (s == STATE_CONFIRMED) return "准备启动…";
+        if (english) {
+            if (s == STATE_RELEASE || s == STATE_CONFIRMED) return "Preparing to launch…";
+            return "Launch Delta Force";
+        }
+        if (s == STATE_RELEASE || s == STATE_CONFIRMED) return "准备启动…";
         return "启动三角洲";
     }
 
@@ -479,6 +596,18 @@ public class GlassSliderView extends View {
         Paint.FontMetrics fm = labelPaint.getFontMetrics();
         float baseline = trackRect.centerY() - (fm.ascent + fm.descent) / 2f;
         c.drawText(labelForState(state), trackRect.centerX(), baseline, labelPaint);
+    }
+
+    private void toggleLanguage() {
+        english = !english;
+        SharedPreferences prefs = getContext().getSharedPreferences(LANGUAGE_PREFS, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(PREF_ENGLISH, english).apply();
+        if (sceneBitmap != null) {
+            buildBackdrop();
+        }
+        setContentDescription(labelForState(state));
+        lensDirty = true;
+        invalidate();
     }
 
     private void buildKnobMap() {
@@ -757,6 +886,13 @@ public class GlassSliderView extends View {
             case MotionEvent.ACTION_DOWN: {
                 float x = event.getX();
                 float y = event.getY();
+                if (!confirmNotified && languageButtonRect != null
+                        && languageButtonRect.contains(x, y)) {
+                    languagePressed = true;
+                    languagePointerId = event.getPointerId(0);
+                    invalidate();
+                    return true;
+                }
                 float hit = knobSize / 2f + dp(8f);
                 float dx = x - knobCenterX();
                 float dy = y - knobCenterY();
@@ -772,6 +908,7 @@ public class GlassSliderView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
+                if (languagePressed) return true;
                 if (!dragging) return false;
                 int index = event.findPointerIndex(activePointerId);
                 if (index < 0) return false;
@@ -779,6 +916,18 @@ public class GlassSliderView extends View {
                 return true;
             }
             case MotionEvent.ACTION_UP: {
+                if (languagePressed) {
+                    boolean inside = languageButtonRect != null
+                            && languageButtonRect.contains(event.getX(), event.getY());
+                    languagePressed = false;
+                    languagePointerId = -1;
+                    invalidate();
+                    if (inside) {
+                        toggleLanguage();
+                        haptic(HapticFeedbackConstants.KEYBOARD_TAP);
+                    }
+                    return true;
+                }
                 if (!dragging) return false;
                 int index = event.findPointerIndex(activePointerId);
                 if (index >= 0) updateDrag(event.getX(index));
@@ -786,6 +935,14 @@ public class GlassSliderView extends View {
                 return true;
             }
             case MotionEvent.ACTION_POINTER_UP: {
+                if (languagePressed) {
+                    if (event.getPointerId(event.getActionIndex()) == languagePointerId) {
+                        languagePressed = false;
+                        languagePointerId = -1;
+                        invalidate();
+                    }
+                    return true;
+                }
                 if (!dragging) return false;
                 if (event.getPointerId(event.getActionIndex()) == activePointerId) {
                     finishDrag(true);
@@ -793,6 +950,12 @@ public class GlassSliderView extends View {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL: {
+                if (languagePressed) {
+                    languagePressed = false;
+                    languagePointerId = -1;
+                    invalidate();
+                    return true;
+                }
                 if (!dragging) return false;
                 finishDrag(false);
                 return true;
@@ -871,6 +1034,7 @@ public class GlassSliderView extends View {
         super.onDraw(canvas);
         if (backdropBitmap == null) return;
         canvas.drawBitmap(backdropBitmap, 0f, 0f, null);
+        drawLanguageButton(canvas);
 
         if (lensDirty) {
             updateKnobLens();
@@ -883,6 +1047,44 @@ public class GlassSliderView extends View {
                     trackRect.right - i, trackRect.bottom - i);
             canvas.drawRoundRect(r, trackRadius - i, trackRadius - i, focusPaint);
         }
+    }
+
+    private void drawLanguageButton(Canvas canvas) {
+        if (languageButtonBitmap == null || languageButtonRect == null) return;
+        canvas.drawBitmap(languageButtonBitmap, languageButtonRect.left,
+                languageButtonRect.top, null);
+
+        int tint = languagePressed ? 0x33FFFFFF : 0x1FFFFFFF;
+        languageTintPaint.setColor(tint);
+        canvas.save();
+        canvas.clipPath(languageButtonPath);
+        canvas.drawRect(languageButtonRect, languageTintPaint);
+        canvas.restore();
+
+        float radius = languageButtonRect.height() / 2f;
+        canvas.drawRoundRect(languageButtonRect, radius, radius, languageBorderPaint);
+        drawLanguageLabels(canvas);
+    }
+
+    private void drawLanguageLabels(Canvas canvas) {
+        Paint.FontMetrics fm = languageTextPaint.getFontMetrics();
+        float baseline = languageButtonRect.centerY() - (fm.ascent + fm.descent) / 2f;
+        String zh = "中文";
+        String sep = " / ";
+        String en = "EN";
+        float wZh = languageTextPaint.measureText(zh);
+        float wSep = languageTextPaint.measureText(sep);
+        float wEn = languageTextPaint.measureText(en);
+        float x = languageButtonRect.centerX() - (wZh + wSep + wEn) / 2f;
+
+        languageTextPaint.setColor(english ? COLOR_LABEL_INACTIVE : COLOR_LABEL);
+        canvas.drawText(zh, x, baseline, languageTextPaint);
+        x += wZh;
+        languageTextPaint.setColor(COLOR_LANG_SEPARATOR);
+        canvas.drawText(sep, x, baseline, languageTextPaint);
+        x += wSep;
+        languageTextPaint.setColor(english ? COLOR_LABEL : COLOR_LABEL_INACTIVE);
+        canvas.drawText(en, x, baseline, languageTextPaint);
     }
 
     private void drawKnob(Canvas canvas) {

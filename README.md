@@ -6,21 +6,25 @@ It is pure Java + a custom View — no WebView, no AndroidX.
 
 - Package: `com.dsh.deltalaunch`
 - Label: 三角洲启动
-- Version: 1.8 (versionCode 9)
+- Version: 1.9 (versionCode 10)
 - minSdk 26, targetSdk 34, sensorLandscape
 - Background: the supplied HAAVK Earth image, cover-cropped around the centre
   of the HAAVK symbol + wordmark so the branding sits at the centre of the
   screen while the background fills it completely. The crop is the smallest
   that satisfies both.
 - App icon: the supplied white-background HAAVK image, padded to a square.
+- Language: a glass capsule at the top-left toggles between 中文 and English;
+  the choice is remembered. The control labels switch between
+  `启动三角洲` / `准备启动…` and `Launch Delta Force` / `Preparing to launch…`.
 - Control: the native `GlassSliderView` from the earlier slider build, with
   lens refraction and chromatic dispersion, labels `启动三角洲` /
   `准备启动…`, press feedback, icon animation and haptics. Its printed swatch
   panel is gone; the lens samples the Earth image behind it. The glass has no
   specular highlights, only a light flat tint and thin flat rim.
-- Launch: confirming opens the installed Delta Force app
-  (`com.tencent.tmgp.dfm`, falling back to `com.garena.game.df`). If neither
-  package is installed, it opens the download page
+- Launch: confirming supports Delta Force China (`com.tencent.tmgp.dfm`),
+  Global / Level Infinite (`com.proxima.dfm`) and Taiwan / Garena
+  (`com.garena.game.df`). If more than one is installed, a server chooser
+  appears. If none is installed, it opens the download page
   `https://df.qq.com/cp/a20261030ma5/m.html` in the browser.
 - Accessibility: SeekBar semantics, range/CLICK/SCROLL actions; Enter/Space,
   Home/End and arrow-key control.
